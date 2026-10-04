@@ -1,0 +1,6 @@
+{
+  "name": "Lecturas Diarias",
+  "description": "App minimalista para obtener las lecturas diarias católicas desde USCCB",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
