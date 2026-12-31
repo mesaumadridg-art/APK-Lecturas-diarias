@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [DailyReading::class], version = 6, exportSchema = false)
+@Database(entities = [DailyReading::class], version = 7, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun readingDao(): ReadingDao
 
@@ -22,6 +22,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Adds the chosen celebration (optionId) and the list of options for multi-Mass days. */
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE daily_readings ADD COLUMN optionId TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE daily_readings ADD COLUMN optionsJson TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -29,7 +37,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "readings_database"
                 )
-                .addMigrations(MIGRATION_5_6)
+                .addMigrations(MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration(true)
                 .build()
                 INSTANCE = instance

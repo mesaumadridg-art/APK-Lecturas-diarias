@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
 import com.example.ui.theme.GospelGoldBorderDark
 import com.example.ui.theme.GospelGoldBorderLight
@@ -287,6 +288,17 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
                                 modifier = Modifier.fillMaxSize()
                             ) {
+                                // Celebration selector on days with several Masses (Christmas, Assumption...)
+                                if (state.options.size > 1) {
+                                    item {
+                                        ReadingOptionsRow(
+                                            options = state.options,
+                                            selectedOptionId = state.selectedOptionId,
+                                            onSelect = { optionId -> viewModel.selectOption(optionId) }
+                                        )
+                                    }
+                                }
+
                                 // Liturgical Sections Cards (Primera Lectura, Salmo, Segunda Lectura, Aclamación, Evangelio)
                                 items(state.sections) { section ->
                                     LiturgicalReadingCard(
@@ -739,6 +751,64 @@ fun UnifiedLiturgyHeader(
             }
         }
     }
+}
+
+/**
+ * Chip row shown on days with several celebrations (Christmas: Vigil / Midnight / Dawn / Day).
+ * Selecting one re-fetches that Mass's readings.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ReadingOptionsRow(
+    options: List<ReadingOption>,
+    selectedOptionId: String?,
+    onSelect: (String) -> Unit
+) {
+    FlowRow(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        options.forEach { option ->
+            val selected = option.id.equals(selectedOptionId, ignoreCase = true)
+            Surface(
+                onClick = { if (!selected) onSelect(option.id) },
+                shape = RoundedCornerShape(50),
+                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+                contentColor = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                border = BorderStroke(
+                    1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                ),
+                shadowElevation = if (selected) 0.dp else 1.dp
+            ) {
+                Text(
+                    text = optionChipLabel(option),
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
+        }
+    }
+}
+
+/** Short, readable chip labels (the USCCB link texts are long: "Misa vespertina de la vigilia"...). */
+private fun optionChipLabel(option: ReadingOption): String = when (option.id.lowercase()) {
+    "vigil" -> "Vigilia"
+    "night" -> "Medianoche"
+    "dawn" -> "Aurora"
+    "day" -> "Día"
+    "extended" -> "Vigilia extensa"
+    "chrism" -> "Misa del Crisma"
+    "supper" -> "Cena del Señor"
+    "ascension" -> "Ascensión"
+    "ordinary" -> "Tiempo ordinario"
+    "thanksgiving" -> "Acción de Gracias"
+    else -> option.label.removePrefix("Fiesta de ").replaceFirstChar { it.titlecase() }
 }
 
 /**

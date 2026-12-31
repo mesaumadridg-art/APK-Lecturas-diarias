@@ -3,6 +3,7 @@ package com.example.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ReadingRepository
+import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +20,9 @@ sealed class ReadingUiState {
         val lectionary: String,
         val sections: List<ReadingSection>,
         val dateDisplay: String,
-        val isOfflineCached: Boolean = true
+        val isOfflineCached: Boolean = true,
+        val options: List<ReadingOption> = emptyList(),
+        val selectedOptionId: String? = null
     ) : ReadingUiState()
     data class Error(val message: String) : ReadingUiState()
 }
@@ -126,7 +129,15 @@ class AppViewModel(private val repository: ReadingRepository) : ViewModel() {
     }
 
     fun refreshCurrentDate() {
-        fetchReadings(_currentDate.value, forceRefresh = true)
+        val selected = (uiState.value as? ReadingUiState.Success)?.selectedOptionId
+        fetchReadings(_currentDate.value, forceRefresh = true, optionId = selected)
+    }
+
+    /** Switches to another celebration of the same day (Christmas Vigil / Midnight / Dawn / Day...). */
+    fun selectOption(optionId: String) {
+        val current = _uiState.value
+        if (current is ReadingUiState.Success && current.selectedOptionId.equals(optionId, ignoreCase = true)) return
+        fetchReadings(_currentDate.value, forceRefresh = true, optionId = optionId)
     }
 
     fun setDateFromCode(dateCode: String) {
@@ -147,22 +158,24 @@ class AppViewModel(private val repository: ReadingRepository) : ViewModel() {
         }
     }
 
-    private fun fetchReadings(date: Date, forceRefresh: Boolean = false) {
+    private fun fetchReadings(date: Date, forceRefresh: Boolean = false, optionId: String? = null) {
         _uiState.value = ReadingUiState.Loading
         viewModelScope.launch {
             val formatCode = SimpleDateFormat("MMddyy", Locale.US).format(date)
             val formatDisplay = SimpleDateFormat("EEEE, d 'de' MMMM yyyy", Locale.forLanguageTag("es-ES")).format(date)
             
-            repository.getReadings(formatCode, formatDisplay, forceRefresh).collect { result ->
-                result.onSuccess { (title, lectionary, sections) ->
+            repository.getReadings(formatCode, formatDisplay, forceRefresh, optionId).collect { result ->
+                result.onSuccess { bundle ->
                     val isCached = repository.isDateCached(formatCode)
                     _isCurrentDateCached.value = isCached
                     _uiState.value = ReadingUiState.Success(
-                        title = title,
-                        lectionary = lectionary,
-                        sections = sections,
+                        title = bundle.title,
+                        lectionary = bundle.lectionary,
+                        sections = bundle.sections,
                         dateDisplay = formatDisplay,
-                        isOfflineCached = isCached
+                        isOfflineCached = isCached,
+                        options = bundle.options,
+                        selectedOptionId = bundle.selectedOptionId
                     )
                     launch {
                         repository.isFavorite(formatCode).collect { isFav ->

@@ -1,5 +1,7 @@
 package com.example.data.network
 
+import com.example.data.model.ReadingBundle
+import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -18,32 +20,25 @@ object UsccbScraper {
 
     private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"
 
-    suspend fun fetchReadings(dateCode: String): Triple<String, String, List<ReadingSection>> {
+    suspend fun fetchReadings(dateCode: String, optionId: String? = null): ReadingBundle {
         return withContext(Dispatchers.IO) {
-            val url = "https://bible.usccb.org/es/bible/lecturas/$dateCode.cfm"
+            val url = readingsUrl(dateCode)
             try {
                 var doc = fetchDocumentWithChallengeBypass(url)
-                
-                // If it's a solemnity/feast day landing page without .b-verse (e.g. Christmas, Easter Vigil)
-                val verseCheck = doc.select(".b-verse .innerblock")
-                if (verseCheck.isEmpty()) {
-                    val subLinks = doc.select("a[href]")
-                    val dayLink = subLinks.firstOrNull { 
-                        val href = it.attr("href")
-                        href.contains("$dateCode-Day", ignoreCase = true) || href.contains("$dateCode-Mass", ignoreCase = true)
-                    } ?: subLinks.firstOrNull {
-                        // USCCB now serves option links without the .cfm suffix
-                        // (e.g. "081526-Day", "051726-Sunday").
-                        val href = it.attr("href")
-                        href.contains("$dateCode-", ignoreCase = true)
-                    }
-                    
-                    if (dayLink != null) {
-                        val subUrl = dayLink.absUrl("href").ifBlank {
-                            val href = dayLink.attr("href")
-                            if (href.startsWith("http")) href else "https://bible.usccb.org$href"
-                        }
-                        doc = fetchDocumentWithChallengeBypass(subUrl)
+
+                // Days that offer several Masses (Christmas, Assumption, Ascension...) serve a
+                // landing page without .b-verse, only links like 122526-Vigil / -Night / -Dawn / -Day
+                // (sometimes with a .cfm suffix, sometimes without).
+                var options: List<ReadingOption> = emptyList()
+                var selectedOptionId: String? = null
+                if (doc.select(".b-verse .innerblock").isEmpty()) {
+                    options = parseReadingOptions(doc, dateCode)
+                    val target = optionId?.let { id ->
+                        options.firstOrNull { it.id.equals(id, ignoreCase = true) }
+                    } ?: defaultOption(options)
+                    if (target != null) {
+                        selectedOptionId = target.id
+                        doc = fetchDocumentWithChallengeBypass(target.url)
                     }
                 }
 
@@ -89,12 +84,65 @@ object UsccbScraper {
                     throw IOException("No se pudieron encontrar las secciones de lectura para la fecha solicitada.")
                 }
 
-                Triple(mainTitle, lectionary, sections)
+                ReadingBundle(
+                    title = mainTitle,
+                    lectionary = lectionary,
+                    sections = sections,
+                    options = options,
+                    selectedOptionId = selectedOptionId
+                )
             } catch (e: Exception) {
                 e.printStackTrace()
                 throw e
             }
         }
+    }
+
+    private fun readingsUrl(dateCode: String) = "https://bible.usccb.org/es/bible/lecturas/$dateCode.cfm"
+
+    /**
+     * Collects the celebration links of a multi-Mass date, in page order:
+     * "122526-Day.cfm" -> id "Day"; label = link text ("Misa del día").
+     * USCCB sometimes serves a typo in the URL (e.g. "0452426-Day" for 052426), so the
+     * date part is matched loosely (digits containing the last 4 digits of the date).
+     */
+    private fun parseReadingOptions(doc: Document, dateCode: String): List<ReadingOption> {
+        val found = LinkedHashMap<String, ReadingOption>()
+        for (link in doc.select("a[href]")) {
+            val href = link.attr("href")
+            if (!href.contains("/lecturas/", ignoreCase = true)) continue
+
+            var tail = href.substringAfterLast('/')
+                .substringBefore('#')
+                .substringBefore('?')
+            if (tail.endsWith(".cfm", ignoreCase = true)) tail = tail.dropLast(4)
+            val dash = tail.lastIndexOf('-')
+            if (dash <= 0) continue
+
+            val datePart = tail.substring(0, dash)
+            val id = tail.substring(dash + 1).trim()
+            if (id.isBlank() || id.equals("memoria", ignoreCase = true)) continue
+            if (!datePart.all { it.isDigit() } || !datePart.contains(dateCode.takeLast(4))) continue
+            if (found.containsKey(id)) continue
+
+            val url = link.absUrl("href").ifBlank {
+                if (href.startsWith("http")) href else "https://bible.usccb.org$href"
+            }
+            val label = link.text().trim().ifBlank { id }
+            found[id] = ReadingOption(id = id, label = label, url = url)
+        }
+        return found.values.toList()
+    }
+
+    /**
+     * Default when the user hasn't picked one: Mass of the day ("-Day"/"-Mass"), Holy Thursday
+     * evening Mass ("-Supper"), else the first option listed.
+     */
+    private fun defaultOption(options: List<ReadingOption>): ReadingOption? {
+        for (preferred in listOf("Day", "Mass", "Supper")) {
+            options.firstOrNull { it.id.equals(preferred, ignoreCase = true) }?.let { return it }
+        }
+        return options.firstOrNull()
     }
 
     /**

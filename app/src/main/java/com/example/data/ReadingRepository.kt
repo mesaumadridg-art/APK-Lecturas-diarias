@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.example.data.model.ReadingBundle
+import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
 import com.example.data.network.UsccbScraper
 import com.example.data.room.DailyReading
@@ -20,15 +22,18 @@ import java.util.Locale
 class ReadingRepository(private val dao: ReadingDao) {
     companion object {
         /**
-         * Bump when the USCCB scraper/parser output format changes (e.g. site markup changes).
-         * Older cached rows are re-downloaded instead of showing badly formatted text.
+         * Bump when the USCCB scraper/parser output format changes (e.g. site markup changes)
+         * or when newly cached fields must be populated (v2: celebration options / optionId).
+         * Older cached rows are re-downloaded instead of showing stale or badly formatted text.
          */
-        const val PARSE_VERSION = 1
+        const val PARSE_VERSION = 2
     }
 
     private val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
     private val type = Types.newParameterizedType(List::class.java, ReadingSection::class.java)
     private val adapter = moshi.adapter<List<ReadingSection>>(type)
+    private val optionsType = Types.newParameterizedType(List::class.java, ReadingOption::class.java)
+    private val optionsAdapter = moshi.adapter<List<ReadingOption>>(optionsType)
 
     fun getFavoriteReadings(): Flow<List<DailyReading>> = dao.getFavoriteReadings()
 
@@ -55,53 +60,39 @@ class ReadingRepository(private val dao: ReadingDao) {
     fun getReadings(
         dateCode: String,
         displayDate: String,
-        forceRefresh: Boolean = false
-    ): Flow<Result<Triple<String, String, List<ReadingSection>>>> = flow {
+        forceRefresh: Boolean = false,
+        optionId: String? = null
+    ): Flow<Result<ReadingBundle>> = flow {
         // 1. Check local persistent SQLite cache in Room first
         val localReading = dao.getReadingByDateDirect(dateCode)
         if (localReading != null && localReading.contentJson.isNotBlank() && !forceRefresh && localReading.parseVersion >= PARSE_VERSION) {
-            val sections = try {
-                adapter.fromJson(localReading.contentJson)
-            } catch (e: Exception) {
-                null
-            }
-            if (!sections.isNullOrEmpty()) {
-                emit(Result.success(Triple(localReading.title, localReading.lectionary, sections)))
+            val cached = localToBundle(localReading)
+            if (cached != null) {
+                emit(Result.success(cached))
                 return@flow
             }
         }
 
-        // 2. Fetch from USCCB network
-        val result: Result<Triple<String, String, List<ReadingSection>>> = try {
-            val (title, lectionary, sections) = UsccbScraper.fetchReadings(dateCode)
-            val json = adapter.toJson(sections)
-            val isFav = localReading?.isFavorite ?: false
+        // 2. Fetch from USCCB network (optionId selects one celebration on multi-Mass days)
+        val result: Result<ReadingBundle> = try {
+            val bundle = UsccbScraper.fetchReadings(dateCode, optionId)
             dao.insertReading(
                 DailyReading(
                     date = dateCode,
-                    title = title,
-                    lectionary = lectionary,
-                    contentJson = json,
-                    isFavorite = isFav,
-                    parseVersion = PARSE_VERSION
+                    title = bundle.title,
+                    lectionary = bundle.lectionary,
+                    contentJson = adapter.toJson(bundle.sections),
+                    isFavorite = localReading?.isFavorite ?: false,
+                    parseVersion = PARSE_VERSION,
+                    optionId = bundle.selectedOptionId ?: "",
+                    optionsJson = optionsAdapter.toJson(bundle.options)
                 )
             )
-            Result.success(Triple(title, lectionary, sections))
+            Result.success(bundle)
         } catch (e: Exception) {
             // 3. Fallback to local cache if network failed
-            var fallbackSuccess: Result<Triple<String, String, List<ReadingSection>>>? = null
-            if (localReading != null && localReading.contentJson.isNotBlank()) {
-                val sections = try {
-                    adapter.fromJson(localReading.contentJson)
-                } catch (_: Exception) {
-                    null
-                }
-                if (!sections.isNullOrEmpty()) {
-                    fallbackSuccess = Result.success(Triple(localReading.title, localReading.lectionary, sections))
-                }
-            }
-
-            fallbackSuccess ?: Result.failure(
+            val fallback = localReading?.let { localToBundle(it) }
+            fallback?.let { Result.success(it) } ?: Result.failure(
                 Exception(
                     "Sin conexión a internet y las lecturas de este día aún no se encuentran en la memoria local.\n\n" +
                             "Conéctate a una red wifi o de datos móviles para descargarlas y guardarlas en tu dispositivo."
@@ -110,6 +101,27 @@ class ReadingRepository(private val dao: ReadingDao) {
         }
 
         emit(result)
+    }
+
+    private fun localToBundle(row: DailyReading): ReadingBundle? {
+        val sections = try {
+            adapter.fromJson(row.contentJson)
+        } catch (_: Exception) {
+            null
+        }
+        if (sections.isNullOrEmpty()) return null
+        val options = try {
+            if (row.optionsJson.isBlank()) emptyList() else optionsAdapter.fromJson(row.optionsJson) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        return ReadingBundle(
+            title = row.title,
+            lectionary = row.lectionary,
+            sections = sections,
+            options = options,
+            selectedOptionId = row.optionId.ifBlank { null }
+        )
     }
 
     /**
@@ -143,17 +155,18 @@ class ReadingRepository(private val dao: ReadingDao) {
 
             // Fetch from network and save to Room
             try {
-                val (title, lectionary, sections) = UsccbScraper.fetchReadings(code)
-                if (sections.isNotEmpty()) {
-                    val json = adapter.toJson(sections)
+                val bundle = UsccbScraper.fetchReadings(code)
+                if (bundle.sections.isNotEmpty()) {
                     dao.insertReading(
                         DailyReading(
                             date = code,
-                            title = title,
-                            lectionary = lectionary,
-                            contentJson = json,
+                            title = bundle.title,
+                            lectionary = bundle.lectionary,
+                            contentJson = adapter.toJson(bundle.sections),
                             isFavorite = existing?.isFavorite ?: false,
-                            parseVersion = PARSE_VERSION
+                            parseVersion = PARSE_VERSION,
+                            optionId = bundle.selectedOptionId ?: "",
+                            optionsJson = optionsAdapter.toJson(bundle.options)
                         )
                     )
                 }
