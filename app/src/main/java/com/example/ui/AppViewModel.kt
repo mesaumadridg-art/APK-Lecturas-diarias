@@ -5,14 +5,26 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ReadingRepository
 import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
+import com.example.data.model.Solemnity
+import com.example.data.model.SolemnityCalendar
 import com.example.data.model.diagnoseSections
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
+
+/** One entry of the "Solemnidades" screen with its offline-cache status. */
+data class SolemnityItem(
+    val solemnity: Solemnity,
+    val cached: Boolean = false
+)
+
+data class SolemnityProgress(val done: Int, val total: Int)
 
 sealed class ReadingUiState {
     object Loading : ReadingUiState()
@@ -157,6 +169,62 @@ class AppViewModel(private val repository: ReadingRepository) : ViewModel() {
         viewModelScope.launch(Dispatchers.IO) {
             val formatCode = SimpleDateFormat("MMddyy", Locale.US).format(date)
             _isCurrentDateCached.value = repository.isDateCached(formatCode)
+        }
+    }
+
+    // ---------------------------------------------------------------- Solemnidades
+
+    private val _solemnityItems = MutableStateFlow<List<SolemnityItem>>(emptyList())
+    val solemnityItems: StateFlow<List<SolemnityItem>> = _solemnityItems.asStateFlow()
+
+    private val _solemnityProgress = MutableStateFlow<SolemnityProgress?>(null)
+    val solemnityProgress: StateFlow<SolemnityProgress?> = _solemnityProgress.asStateFlow()
+
+    private var solemnityJob: Job? = null
+
+    /**
+     * Builds the solemnities of [year] and downloads (in the background, one by one) any reading
+     * that isn't cached yet, so the whole list stays available offline.
+     */
+    fun loadSolemnities(year: Int) {
+        solemnityJob?.cancel()
+        solemnityJob = viewModelScope.launch(Dispatchers.IO) {
+            val base = SolemnityCalendar.forYear(year).map {
+                SolemnityItem(it, repository.isDateCached(it.dateCode))
+            }
+            _solemnityItems.value = base
+
+            val pending = base.filter { !it.cached }
+            _solemnityProgress.value = SolemnityProgress(0, pending.size)
+            if (pending.isEmpty()) return@launch
+
+            var done = 0
+            for (item in pending) {
+                repository.ensureCached(item.solemnity.dateCode, item.solemnity.optionId)
+                done++
+                _solemnityProgress.value = SolemnityProgress(done, pending.size)
+                val code = item.solemnity.dateCode
+                _solemnityItems.value = _solemnityItems.value.map {
+                    if (it.solemnity.dateCode == code) it.copy(cached = repository.isDateCached(code)) else it
+                }
+                delay(120)
+            }
+        }
+    }
+
+    /** Opens a solemnity; optionId picks e.g. the Ascension among that day's celebrations. */
+    fun openSolemnity(dateCode: String, optionId: String?) {
+        val date = try {
+            SimpleDateFormat("MMddyy", Locale.US).parse(dateCode)
+        } catch (e: Exception) {
+            null
+        } ?: return
+        _currentDate.value = date
+        checkCurrentDateCacheStatus(date)
+        if (optionId != null) {
+            fetchReadings(date, forceRefresh = true, optionId = optionId)
+        } else {
+            fetchReadings(date)
         }
     }
 

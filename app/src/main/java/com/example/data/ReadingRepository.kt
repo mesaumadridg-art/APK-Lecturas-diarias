@@ -103,6 +103,35 @@ class ReadingRepository(private val dao: ReadingDao) {
         emit(result)
     }
 
+    /**
+     * Downloads and stores the readings of a date (optionally one celebration of a multi-Mass day)
+     * if they aren't already cached. Used by the "Solemnidades" section.
+     */
+    suspend fun ensureCached(dateCode: String, optionId: String? = null): Boolean = withContext(Dispatchers.IO) {
+        val local = dao.getReadingByDateDirect(dateCode)
+        val isFresh = local != null && local.contentJson.isNotBlank() && local.parseVersion >= PARSE_VERSION &&
+                (optionId == null || local.optionId.equals(optionId, ignoreCase = true))
+        if (isFresh) return@withContext true
+        try {
+            val bundle = UsccbScraper.fetchReadings(dateCode, optionId)
+            dao.insertReading(
+                DailyReading(
+                    date = dateCode,
+                    title = bundle.title,
+                    lectionary = bundle.lectionary,
+                    contentJson = adapter.toJson(bundle.sections),
+                    isFavorite = local?.isFavorite ?: false,
+                    parseVersion = PARSE_VERSION,
+                    optionId = bundle.selectedOptionId ?: "",
+                    optionsJson = optionsAdapter.toJson(bundle.options)
+                )
+            )
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun localToBundle(row: DailyReading): ReadingBundle? {
         val sections = try {
             adapter.fromJson(row.contentJson)

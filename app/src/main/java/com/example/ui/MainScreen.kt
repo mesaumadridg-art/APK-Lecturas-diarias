@@ -78,7 +78,11 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
     val cachedCount by viewModel.cachedCount.collectAsState()
     val isCurrentDateCached by viewModel.isCurrentDateCached.collectAsState()
     val isPrefetching by viewModel.isPrefetching.collectAsState()
+    val solemnityItems by viewModel.solemnityItems.collectAsState()
+    val solemnityProgress by viewModel.solemnityProgress.collectAsState()
     var showFavoritesList by remember { mutableStateOf(false) }
+    var showSolemnities by remember { mutableStateOf(false) }
+    var solemnityYear by remember { mutableIntStateOf(Calendar.getInstance().get(Calendar.YEAR)) }
 
     val context = LocalContext.current
     val calendar = Calendar.getInstance()
@@ -100,13 +104,48 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
         calendar.get(Calendar.DAY_OF_MONTH)
     )
 
-    BackHandler(enabled = showFavoritesList) {
-        showFavoritesList = false
+    BackHandler(enabled = showFavoritesList || showSolemnities) {
+        if (showSolemnities) showSolemnities = false else showFavoritesList = false
+    }
+
+    LaunchedEffect(showSolemnities, solemnityYear) {
+        if (showSolemnities) viewModel.loadSolemnities(solemnityYear)
     }
 
     Scaffold(
         topBar = {
-            if (!showFavoritesList) {
+            if (showSolemnities) {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text(
+                                "Solemnidades",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                "Fiestas de guardar y solemnidades · $solemnityYear",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { showSolemnities = false }) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = "Volver a las lecturas",
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        titleContentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier.shadow(2.dp)
+                )
+            } else if (!showFavoritesList) {
                 UnifiedLiturgyHeader(
                     uiState = uiState,
                     currentDate = currentDate,
@@ -126,6 +165,7 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
                     onDecreaseFontSize = { viewModel.decreaseFontSize() },
                     onIncreaseFontSize = { viewModel.increaseFontSize() },
                     onToggleFavoritesList = { showFavoritesList = !showFavoritesList },
+                    onToggleSolemnitiesList = { showSolemnities = true },
                     onPreviousDay = { viewModel.previousDay() },
                     onNextDay = { viewModel.nextDay() },
                     onToday = { viewModel.setToday() },
@@ -171,7 +211,18 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            if (showFavoritesList) {
+            if (showSolemnities) {
+                SolemnitiesScreen(
+                    items = solemnityItems,
+                    progress = solemnityProgress,
+                    year = solemnityYear,
+                    onYearChange = { solemnityYear = it },
+                    onSelect = { item ->
+                        viewModel.openSolemnity(item.solemnity.dateCode, item.solemnity.optionId)
+                        showSolemnities = false
+                    }
+                )
+            } else if (showFavoritesList) {
                 FavoritesScreen(
                     favoriteReadings = favoriteReadings,
                     onSelectDate = { code ->
@@ -374,6 +425,7 @@ fun UnifiedLiturgyHeader(
     onDecreaseFontSize: () -> Unit,
     onIncreaseFontSize: () -> Unit,
     onToggleFavoritesList: () -> Unit,
+    onToggleSolemnitiesList: () -> Unit,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onToday: () -> Unit,
@@ -561,6 +613,21 @@ fun UnifiedLiturgyHeader(
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
+                        }
+
+                        // Solemnities / holy days of obligation
+                        IconButton(
+                            onClick = onToggleSolemnitiesList,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .background(Color.White.copy(alpha = 0.20f), CircleShape)
+                                .testTag("solemnities_toggle")
+                        ) {
+                            Text(
+                                "⛪",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color.White
+                            )
                         }
                     }
                 }
@@ -1111,6 +1178,162 @@ private fun PsalmFormattedContent(content: String, fontSizeOffset: Int) {
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
+            }
+        }
+    }
+}
+
+/**
+ * "Solemnidades" screen: Honduras' holy days of obligation plus the main solemnities of the year.
+ * Movable dates come from Easter; readings are downloaded in background so the list works offline.
+ */
+@Composable
+private fun SolemnitiesScreen(
+    items: List<SolemnityItem>,
+    progress: SolemnityProgress?,
+    year: Int,
+    onYearChange: (Int) -> Unit,
+    onSelect: (SolemnityItem) -> Unit
+) {
+    LazyColumn(
+        contentPadding = PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                IconButton(onClick = { onYearChange(year - 1) }) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronLeft,
+                        contentDescription = "Año anterior",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+                Text(
+                    "Año $year",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                IconButton(onClick = { onYearChange(year + 1) }) {
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = "Año siguiente",
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+            }
+        }
+
+        if (progress != null) {
+            item {
+                val allDone = progress.total == 0 || progress.done >= progress.total
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (allDone) "✓ Lecturas descargadas para consulta sin conexión"
+                            else "Descargando lecturas sin conexión… ${progress.done}/${progress.total}",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        if (!allDone && progress.total > 0) {
+                            LinearProgressIndicator(
+                                progress = { progress.done.toFloat() / progress.total.toFloat() },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        items(items) { item -> SolemnityRow(item, onSelect) }
+    }
+}
+
+@Composable
+private fun SolemnityRow(item: SolemnityItem, onSelect: (SolemnityItem) -> Unit) {
+    val s = item.solemnity
+    val esLocale = java.util.Locale.forLanguageTag("es-ES")
+    val dayNum = remember(s.dateCode) { java.text.SimpleDateFormat("d", java.util.Locale.US).format(s.date.time) }
+    val monthAbbr = remember(s.dateCode) {
+        java.text.SimpleDateFormat("MMM", esLocale).format(s.date.time).trimEnd('.').uppercase()
+    }
+
+    Surface(
+        onClick = { onSelect(item) },
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        shadowElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (s.precept) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.size(52.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        dayNum,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (s.precept) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        monthAbbr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (s.precept) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = s.name,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (s.precept) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+                    ) {
+                        Text(
+                            text = if (s.precept) "Precepto" else "Solemnidad",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (s.precept) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    if (item.cached) {
+                        Text(
+                            text = "✓ sin conexión",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
         }
     }

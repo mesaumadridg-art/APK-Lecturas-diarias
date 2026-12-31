@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.model.ReadingKind
 import com.example.data.model.ReadingSection
+import com.example.data.model.SolemnityCalendar
 import com.example.data.model.classifyReading
 import com.example.data.model.classifySection
 import com.example.data.model.diagnoseSections
@@ -144,6 +145,28 @@ class UsccbParserTest {
         )
         assertEquals(1, notes.size)
         assertTrue(notes[0].contains("Proclamación"))
+    }
+
+    @Test
+    fun computesEasterAndSolemnities() {
+        fun sdf(c: java.util.Calendar) =
+            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(c.time)
+
+        assertEquals("2026-04-05", sdf(SolemnityCalendar.easterSunday(2026)))
+        assertEquals("2027-03-28", sdf(SolemnityCalendar.easterSunday(2027)))
+        assertEquals("2028-04-16", sdf(SolemnityCalendar.easterSunday(2028)))
+
+        val list = SolemnityCalendar.forYear(2026)
+        val byKey = list.associateBy { it.key }
+        assertEquals("2026-04-05", sdf(byKey.getValue("pascua").date))
+        assertEquals("2026-05-14", sdf(byKey.getValue("ascension").date))
+        assertEquals("Ascension", byKey.getValue("ascension").optionId)
+        assertEquals("2026-06-07", sdf(byKey.getValue("corpus").date))
+        assertEquals("2026-12-25", sdf(byKey.getValue("navidad").date))
+        assertEquals("2026-02-03", sdf(byKey.getValue("suyapa").date))
+        assertEquals(true, byKey.getValue("pascua").precept)
+        assertEquals(false, byKey.getValue("suyapa").precept)
+        assertEquals(list.map { it.date.timeInMillis }.sorted(), list.map { it.date.timeInMillis }) // ordenada por fecha
     }
 
     @Test
