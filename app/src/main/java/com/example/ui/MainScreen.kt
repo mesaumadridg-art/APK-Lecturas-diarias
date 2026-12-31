@@ -49,6 +49,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -405,6 +406,29 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
 }
 
 /**
+ * Compact translucent circular button for the header. Plain Box+clickable instead of IconButton:
+ * Material3's IconButton enforces a 48dp minimum touch target, so the circles overlapped.
+ */
+@Composable
+private fun HeaderCircleButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 34.dp,
+    backgroundColor: Color = Color.White.copy(alpha = 0.20f),
+    content: @Composable BoxScope.() -> Unit
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(backgroundColor, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+        content = content
+    )
+}
+
+/**
  * Unified liturgical header featuring the sacred altar image as the background,
  * with top actions, celebration title, date, and quick day navigation seamlessly overlaid on top.
  * This maximizes reading space and provides a divine, luminous experience.
@@ -535,18 +559,15 @@ fun UnifiedLiturgyHeader(
                         }
                     }
 
-                    // Action controls (Font size, Theme, Favorites)
+                    // Action controls (Font size, Theme, Favorites, Solemnities)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Font A-
-                        IconButton(
+                        HeaderCircleButton(
                             onClick = onDecreaseFontSize,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(Color.White.copy(alpha = 0.20f), CircleShape)
-                                .testTag("font_decrease_button")
+                            modifier = Modifier.testTag("font_decrease_button")
                         ) {
                             Text(
                                 "A-",
@@ -556,12 +577,9 @@ fun UnifiedLiturgyHeader(
                         }
 
                         // Font A+
-                        IconButton(
+                        HeaderCircleButton(
                             onClick = onIncreaseFontSize,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(Color.White.copy(alpha = 0.20f), CircleShape)
-                                .testTag("font_increase_button")
+                            modifier = Modifier.testTag("font_increase_button")
                         ) {
                             Text(
                                 "A+",
@@ -571,12 +589,9 @@ fun UnifiedLiturgyHeader(
                         }
 
                         // Theme switch
-                        IconButton(
+                        HeaderCircleButton(
                             onClick = onToggleTheme,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(Color.White.copy(alpha = 0.20f), CircleShape)
-                                .testTag("theme_toggle_button")
+                            modifier = Modifier.testTag("theme_toggle_button")
                         ) {
                             Icon(
                                 imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -587,12 +602,9 @@ fun UnifiedLiturgyHeader(
                         }
 
                         // Saved readings bookmark
-                        IconButton(
+                        HeaderCircleButton(
                             onClick = onToggleFavoritesList,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(Color.White.copy(alpha = 0.20f), CircleShape)
-                                .testTag("favorites_list_toggle")
+                            modifier = Modifier.testTag("favorites_list_toggle")
                         ) {
                             BadgedBox(
                                 badge = {
@@ -616,12 +628,9 @@ fun UnifiedLiturgyHeader(
                         }
 
                         // Solemnities / holy days of obligation
-                        IconButton(
+                        HeaderCircleButton(
                             onClick = onToggleSolemnitiesList,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .background(Color.White.copy(alpha = 0.20f), CircleShape)
-                                .testTag("solemnities_toggle")
+                            modifier = Modifier.testTag("solemnities_toggle")
                         ) {
                             Text(
                                 "⛪",
@@ -711,15 +720,11 @@ fun UnifiedLiturgyHeader(
                     }
 
                     // Favorite toggle heart button
-                    IconButton(
+                    HeaderCircleButton(
                         onClick = onToggleFavorite,
-                        modifier = Modifier
-                            .size(32.dp)
-                            .background(
-                                if (isFavorite) Color(0xFFE91E63).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.20f),
-                                CircleShape
-                            )
-                            .testTag("favorite_toggle_button")
+                        modifier = Modifier.testTag("favorite_toggle_button"),
+                        size = 32.dp,
+                        backgroundColor = if (isFavorite) Color(0xFFE91E63).copy(alpha = 0.35f) else Color.White.copy(alpha = 0.20f)
                     ) {
                         Icon(
                             imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
