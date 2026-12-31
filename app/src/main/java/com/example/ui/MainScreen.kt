@@ -23,6 +23,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -57,6 +58,7 @@ import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
 import com.example.data.model.classifyReading
 import com.example.data.model.readingOrdinal
+import com.example.data.model.resolveReadingKinds
 import com.example.data.model.romanOrdinal
 import com.example.ui.theme.GospelGoldBorderDark
 import com.example.ui.theme.GospelGoldBorderLight
@@ -287,6 +289,7 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
                         }
 
                         is ReadingUiState.Success -> {
+                            val kinds = remember(state.sections) { resolveReadingKinds(state.sections) }
                             LazyColumn(
                                 contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp),
                                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -303,10 +306,18 @@ fun MainScreen(viewModelFactory: AppViewModelFactory, isDarkTheme: Boolean, onTo
                                     }
                                 }
 
+                                // Diagnostic notice if a section heading wasn't recognised (still shown as-is)
+                                if (state.warnings.isNotEmpty()) {
+                                    item {
+                                        SectionWarningsNote(state.warnings)
+                                    }
+                                }
+
                                 // Liturgical Sections Cards (Primera Lectura, Salmo, Segunda Lectura, Aclamación, Evangelio)
-                                items(state.sections) { section ->
+                                itemsIndexed(state.sections) { index, section ->
                                     LiturgicalReadingCard(
                                         section = section,
+                                        kind = kinds.getOrElse(index) { classifyReading(section.type) },
                                         fontSizeOffset = fontSizeOffset,
                                         isDarkTheme = isDarkTheme
                                     )
@@ -758,6 +769,33 @@ fun UnifiedLiturgyHeader(
 }
 
 /**
+ * Small notice listing sections whose heading wasn't recognised (they are still displayed as-is).
+ */
+@Composable
+private fun SectionWarningsNote(warnings: List<String>) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            warnings.forEach { note ->
+                Text(
+                    text = "⚠ $note",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer
+                )
+            }
+        }
+    }
+}
+
+/**
  * Chip row shown on days with several celebrations (Christmas: Vigil / Midnight / Dawn / Day).
  * Selecting one re-fetches that Mass's readings.
  */
@@ -821,12 +859,11 @@ private fun optionChipLabel(option: ReadingOption): String = when (option.id.low
 @Composable
 private fun LiturgicalReadingCard(
     section: ReadingSection,
+    kind: ReadingKind,
     fontSizeOffset: Int,
     isDarkTheme: Boolean
 ) {
     val context = LocalContext.current
-    // Identify the section from its heading text (accents/case insensitive), not from CSS classes.
-    val kind = classifyReading(section.type)
     val isGospel = kind == ReadingKind.EVANGELIO
     val isPsalm = kind == ReadingKind.SALMO
     val isAcclamation = kind == ReadingKind.ACLAMACION

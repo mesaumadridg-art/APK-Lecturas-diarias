@@ -6,8 +6,10 @@ import java.util.Locale
 /**
  * What a section actually is, regardless of the exact wording used by USCCB
  * ("Primera lectura", "Segunda Lectura", "SALMO RESPONSORIAL", "Secuencia"...).
+ * LECTURA = a reading whose heading has no ordinal ("Lectura", "Reading"); its position
+ * in the page decides whether it is first/second (see [resolveReadingKinds]).
  */
-enum class ReadingKind { PRIMERA, SALMO, SEGUNDA, ACLAMACION, EVANGELIO, SECUENCIA, OTRA }
+enum class ReadingKind { PRIMERA, SALMO, SEGUNDA, ACLAMACION, EVANGELIO, SECUENCIA, LECTURA, OTRA }
 
 /** Lowercase, no accents/diacritics, single spaces: "Aclamación" -> "aclamacion". */
 fun String.normalizedText(): String =
@@ -64,8 +66,86 @@ fun classifyReading(type: String): ReadingKind {
                 t.contains("sequence") || t.contains("sequenza") -> ReadingKind.SECUENCIA
         readingOrdinal(t) == 1 -> ReadingKind.PRIMERA
         readingOrdinal(t) == 2 -> ReadingKind.SEGUNDA
+        t.contains("lectura") || t.contains("reading") -> ReadingKind.LECTURA
         else -> ReadingKind.OTRA
     }
+}
+
+/**
+ * Fallback when the heading says nothing useful: a psalm repeats "R." response lines, an
+ * acclamation usually starts with "Aleluya". Content uses the app's markup (bold **, newlines).
+ */
+fun classifyByContent(content: String): ReadingKind {
+    val lines = content.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    if (lines.isEmpty()) return ReadingKind.OTRA
+
+    val responses = lines.count { it.startsWith("R.") || it.startsWith("R/") }
+    val first = lines.first().normalizedText().removePrefix("r.").replace("*", "").trim()
+
+    // Check the acclamation before counting "R." lines: it usually has 2 of them too ("R. Aleluya...")
+    if ((first.startsWith("aleluya") || first.startsWith("alleluia")) && responses <= 2 && lines.size <= 6) {
+        return ReadingKind.ACLAMACION
+    }
+    if (responses >= 2) return ReadingKind.SALMO
+
+    return ReadingKind.OTRA
+}
+
+/** Heading first; if it is inconclusive (generic "Lectura" or unknown), look at the content. */
+fun classifySection(section: ReadingSection): ReadingKind {
+    val byName = classifyReading(section.type)
+    if (byName != ReadingKind.OTRA && byName != ReadingKind.LECTURA) return byName
+    val byContent = classifyByContent(section.content)
+    if (byContent != ReadingKind.OTRA) return byContent
+    return byName
+}
+
+private val CANONICAL_ORDER = listOf(
+    ReadingKind.PRIMERA, ReadingKind.SALMO, ReadingKind.SEGUNDA,
+    ReadingKind.ACLAMACION, ReadingKind.EVANGELIO
+)
+
+/**
+ * Kinds for a whole page. Sections still classified as a generic "Lectura" (heading without an
+ * ordinal) are resolved by their position inside the liturgical order: e.g. "Lectura" before the
+ * psalm → PRIMERA; "Lectura" between psalm and acclamation → SEGUNDA.
+ */
+fun resolveReadingKinds(sections: List<ReadingSection>): List<ReadingKind> {
+    val kinds = sections.map { classifySection(it) }.toMutableList()
+    for (i in kinds.indices) {
+        if (kinds[i] == ReadingKind.LECTURA) kinds[i] = inferKindByOrder(kinds, i)
+    }
+    return kinds
+}
+
+private fun inferKindByOrder(kinds: List<ReadingKind>, index: Int): ReadingKind {
+    val previous = kinds.subList(0, index).lastOrNull { it in CANONICAL_ORDER }
+    val next = kinds.subList(index + 1, kinds.size).firstOrNull { it in CANONICAL_ORDER }
+    val low = if (previous == null) -1 else CANONICAL_ORDER.indexOf(previous)
+    val high = if (next == null) CANONICAL_ORDER.size else CANONICAL_ORDER.indexOf(next)
+    val candidates = (low + 1 until high).map { CANONICAL_ORDER[it] }
+    return candidates.firstOrNull { it !in kinds } ?: candidates.lastOrNull() ?: ReadingKind.LECTURA
+}
+
+private val BENIGN_OTHER = listOf(
+    "o bien", "bautiz", "misas", "epistola", "epistle", "homilia", "homily",
+    "comentario", "monicion", "prefacio"
+)
+
+/**
+ * Diagnostic notes for sections that stay unrecognised and are not the usual "other" headings
+ * of the lectionary ("O bien:", "o", rúbricas, epístola...). Shown as a small notice in the UI.
+ */
+fun diagnoseSections(sections: List<ReadingSection>): List<String> {
+    val kinds = resolveReadingKinds(sections)
+    val notes = mutableListOf<String>()
+    sections.forEachIndexed { i, section ->
+        if (kinds[i] != ReadingKind.OTRA) return@forEachIndexed
+        val t = section.type.normalizedText()
+        val benign = t.isEmpty() || t == "o" || BENIGN_OTHER.any { t.contains(it) }
+        if (!benign) notes.add("No se reconoció el tipo de la sección «${section.type}» (se muestra igual).")
+    }
+    return notes
 }
 
 /** "3" -> "III" (badge for Tercera..Séptima Lectura of the Easter Vigil). */

@@ -3,7 +3,10 @@ package com.example
 import com.example.data.model.ReadingKind
 import com.example.data.model.ReadingSection
 import com.example.data.model.classifyReading
+import com.example.data.model.classifySection
+import com.example.data.model.diagnoseSections
 import com.example.data.model.readingOrdinal
+import com.example.data.model.resolveReadingKinds
 import com.example.data.model.romanOrdinal
 import com.example.data.network.UsccbScraper
 import org.jsoup.Jsoup
@@ -98,6 +101,49 @@ class UsccbParserTest {
         assertEquals(3, readingOrdinal("Tercera Lectura"))
         assertEquals(3, readingOrdinal("Reading 3"))
         assertEquals("III", romanOrdinal(3))
+    }
+
+    @Test
+    fun classifiesByContentWhenHeadingIsUnhelpful() {
+        val psalm = ReadingSection(
+            "Lectura", "",
+            "R. (1) **El Señor es mi pastor.**\nMe guía por senderos seguros.\nR. **El Señor es mi pastor.**"
+        )
+        assertEquals(ReadingKind.SALMO, classifySection(psalm))
+
+        val acc = ReadingSection("Canto", "", "R. **Aleluya, aleluya.**\nVen, Señor Jesús.\nR. **Aleluya.**")
+        assertEquals(ReadingKind.ACLAMACION, classifySection(acc))
+    }
+
+    @Test
+    fun infersFirstOrSecondFromPositionForGenericLectura() {
+        val sections = listOf(
+            ReadingSection("Lectura", "", "texto uno"),
+            ReadingSection("Salmo Responsorial", "Salmo 1", "R. uno\nR. dos"),
+            ReadingSection("Lectura", "", "texto dos"),
+            ReadingSection("Aclamación antes del Evangelio", "", "R. **Aleluya, aleluya.**\nVen"),
+            ReadingSection("Evangelio", "", "texto")
+        )
+        assertEquals(
+            listOf(
+                ReadingKind.PRIMERA, ReadingKind.SALMO, ReadingKind.SEGUNDA,
+                ReadingKind.ACLAMACION, ReadingKind.EVANGELIO
+            ),
+            resolveReadingKinds(sections)
+        )
+    }
+
+    @Test
+    fun reportsUnknownSectionTypesButNotKnownOthers() {
+        val notes = diagnoseSections(
+            listOf(
+                ReadingSection("Primera lectura", "", "texto"),
+                ReadingSection("Proclamación", "", "texto raro"),
+                ReadingSection("O bien:", "", "otra lectura")
+            )
+        )
+        assertEquals(1, notes.size)
+        assertTrue(notes[0].contains("Proclamación"))
     }
 
     @Test

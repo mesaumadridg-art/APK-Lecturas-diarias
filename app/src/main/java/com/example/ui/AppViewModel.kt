@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.ReadingRepository
 import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
+import com.example.data.model.diagnoseSections
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -22,7 +23,8 @@ sealed class ReadingUiState {
         val dateDisplay: String,
         val isOfflineCached: Boolean = true,
         val options: List<ReadingOption> = emptyList(),
-        val selectedOptionId: String? = null
+        val selectedOptionId: String? = null,
+        val warnings: List<String> = emptyList()
     ) : ReadingUiState()
     data class Error(val message: String) : ReadingUiState()
 }
@@ -175,7 +177,8 @@ class AppViewModel(private val repository: ReadingRepository) : ViewModel() {
                         dateDisplay = formatDisplay,
                         isOfflineCached = isCached,
                         options = bundle.options,
-                        selectedOptionId = bundle.selectedOptionId
+                        selectedOptionId = bundle.selectedOptionId,
+                        warnings = diagnoseSections(bundle.sections)
                     )
                     launch {
                         repository.isFavorite(formatCode).collect { isFav ->
