@@ -9,5 +9,6 @@ data class DailyReading(
     val title: String,
     val lectionary: String,
     val contentJson: String,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val parseVersion: Int = 0
 )

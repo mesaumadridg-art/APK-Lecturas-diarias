@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.jsoup.nodes.Element
 import java.io.IOException
 import java.security.MessageDigest
 
@@ -29,10 +30,12 @@ object UsccbScraper {
                     val subLinks = doc.select("a[href]")
                     val dayLink = subLinks.firstOrNull { 
                         val href = it.attr("href")
-                        href.contains("$dateCode-Day.cfm", ignoreCase = true) || href.contains("$dateCode-Mass.cfm", ignoreCase = true)
+                        href.contains("$dateCode-Day", ignoreCase = true) || href.contains("$dateCode-Mass", ignoreCase = true)
                     } ?: subLinks.firstOrNull {
+                        // USCCB now serves option links without the .cfm suffix
+                        // (e.g. "081526-Day", "051726-Sunday").
                         val href = it.attr("href")
-                        href.contains("$dateCode-", ignoreCase = true) && href.endsWith(".cfm", ignoreCase = true)
+                        href.contains("$dateCode-", ignoreCase = true)
                     }
                     
                     if (dayLink != null) {
@@ -57,39 +60,28 @@ object UsccbScraper {
                     }?.text()?.trim() ?: ""
                 }
 
-                // 2. Extract reading sections from .b-verse containers
+                // 2. Extract reading sections from .b-verse containers.
+                // USCCB serves two layouts:
+                //  - Legacy: one .b-verse .innerblock per reading, body inside .content-body
+                //  - Current (since Dec 2026): ONE .b-verse .innerblock holding repeated
+                //    <header class="content-header"> + <p> pairs, with no .content-body
                 val verseBlocks = doc.select(".b-verse .innerblock")
                 for (block in verseBlocks) {
-                    val h3Name = block.select("h3.name, .name").firstOrNull()?.text()?.trim()
-                    if (h3Name != null && h3Name.isNotBlank()) {
-                        val address = block.select(".address").firstOrNull()?.text()?.trim() ?: ""
-                        val contentBodyElement = block.select(".content-body").firstOrNull()
-
-                        val content = if (contentBodyElement != null) {
-                            for (strong in contentBodyElement.select("strong, b")) {
-                                strong.prepend("**")
-                                strong.append("**")
-                            }
-                            for (br in contentBodyElement.select("br")) {
-                                br.after("___BR___")
-                            }
-                            for (p in contentBodyElement.select("p")) {
-                                p.prepend("___P___")
-                            }
-
-                            contentBodyElement.text()
-                                .replace(Regex("\\s+"), " ")
-                                .replace("___BR___ ", "\n")
-                                .replace("___BR___", "\n")
-                                .replace("___P___ ", "\n\n")
-                                .replace("___P___", "\n\n")
-                                .replace("\n ", "\n")
-                                .trim()
-                        } else {
-                            block.text().replace(h3Name, "").replace(address, "").trim()
+                    val contentBodyElement = block.selectFirst(".content-body")
+                    if (contentBodyElement != null) {
+                        val h3Name = block.select("h3.name, .name").firstOrNull()?.text()?.trim()
+                        if (!h3Name.isNullOrBlank()) {
+                            val address = block.select(".address").firstOrNull()?.text()?.trim() ?: ""
+                            sections.add(
+                                ReadingSection(
+                                    type = h3Name,
+                                    address = address,
+                                    content = formatContentElement(contentBodyElement)
+                                )
+                            )
                         }
-
-                        sections.add(ReadingSection(type = h3Name, address = address, content = content))
+                    } else {
+                        sections.addAll(extractSectionsFromSingleBlock(block))
                     }
                 }
 
@@ -103,6 +95,70 @@ object UsccbScraper {
                 throw e
             }
         }
+    }
+
+    /**
+     * Parses the current USCCB layout: a single .b-verse .innerblock holding several
+     * <header class="content-header"> elements, each followed by its reading <p> blocks.
+     */
+    private fun extractSectionsFromSingleBlock(block: Element): List<ReadingSection> {
+        val result = mutableListOf<ReadingSection>()
+        var currentType: String? = null
+        var currentAddress = ""
+        var collector: Element? = null
+
+        fun flush() {
+            val type = currentType
+            if (!type.isNullOrBlank()) {
+                result.add(
+                    ReadingSection(
+                        type = type,
+                        address = currentAddress,
+                        content = collector?.let { formatContentElement(it) } ?: ""
+                    )
+                )
+            }
+        }
+
+        for (node in block.childNodes()) {
+            if (node is Element && node.hasClass("content-header")) {
+                flush()
+                currentType = node.select("h3.name, .name").firstOrNull()?.text()?.trim()
+                currentAddress = node.select(".address").firstOrNull()?.text()?.trim() ?: ""
+                collector = Element("div")
+            } else {
+                collector?.appendChild(node.clone())
+            }
+        }
+        flush()
+        return result
+    }
+
+    /**
+     * Converts a reading's HTML into the app's lightweight markup:
+     * **bold** for <strong>/<b>, newlines for <br>, blank lines between <p>.
+     */
+    private fun formatContentElement(element: Element): String {
+        for (strong in element.select("strong, b")) {
+            strong.prepend("**")
+            strong.append("**")
+        }
+        for (br in element.select("br")) {
+            br.after("___BR___")
+        }
+        for (p in element.select("p")) {
+            p.prepend("___P___")
+        }
+
+        return element.text()
+            .replace(Regex("\\s+"), " ")
+            .replace("___BR___ ", "\n")
+            .replace("___BR___", "\n")
+            .replace("___P___ ", "\n\n")
+            .replace("___P___", "\n\n")
+            .replace("\n ", "\n")
+            .replace(" \n", "\n")
+            .trim()
     }
 
     private suspend fun fetchDocumentWithChallengeBypass(url: String): Document {

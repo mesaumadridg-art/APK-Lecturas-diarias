@@ -18,6 +18,14 @@ import java.util.Date
 import java.util.Locale
 
 class ReadingRepository(private val dao: ReadingDao) {
+    companion object {
+        /**
+         * Bump when the USCCB scraper/parser output format changes (e.g. site markup changes).
+         * Older cached rows are re-downloaded instead of showing badly formatted text.
+         */
+        const val PARSE_VERSION = 1
+    }
+
     private val moshi = Moshi.Builder().add(KotlinJsonAdapterFactory()).build()
     private val type = Types.newParameterizedType(List::class.java, ReadingSection::class.java)
     private val adapter = moshi.adapter<List<ReadingSection>>(type)
@@ -51,7 +59,7 @@ class ReadingRepository(private val dao: ReadingDao) {
     ): Flow<Result<Triple<String, String, List<ReadingSection>>>> = flow {
         // 1. Check local persistent SQLite cache in Room first
         val localReading = dao.getReadingByDateDirect(dateCode)
-        if (localReading != null && localReading.contentJson.isNotBlank() && !forceRefresh) {
+        if (localReading != null && localReading.contentJson.isNotBlank() && !forceRefresh && localReading.parseVersion >= PARSE_VERSION) {
             val sections = try {
                 adapter.fromJson(localReading.contentJson)
             } catch (e: Exception) {
@@ -74,7 +82,8 @@ class ReadingRepository(private val dao: ReadingDao) {
                     title = title,
                     lectionary = lectionary,
                     contentJson = json,
-                    isFavorite = isFav
+                    isFavorite = isFav,
+                    parseVersion = PARSE_VERSION
                 )
             )
             Result.success(Triple(title, lectionary, sections))
@@ -124,9 +133,9 @@ class ReadingRepository(private val dao: ReadingDao) {
             calendar.add(Calendar.DAY_OF_MONTH, offset)
             val code = dateFormat.format(calendar.time)
 
-            // If already cached in Room with valid content, skip downloading
+            // If already cached in Room with valid, up-to-date content, skip downloading
             val existing = dao.getReadingByDateDirect(code)
-            if (existing != null && existing.contentJson.isNotBlank()) {
+            if (existing != null && existing.contentJson.isNotBlank() && existing.parseVersion >= PARSE_VERSION) {
                 count++
                 onProgress?.invoke(count, offsets.size)
                 continue
@@ -143,7 +152,8 @@ class ReadingRepository(private val dao: ReadingDao) {
                             title = title,
                             lectionary = lectionary,
                             contentJson = json,
-                            isFavorite = false
+                            isFavorite = existing?.isFavorite ?: false,
+                            parseVersion = PARSE_VERSION
                         )
                     )
                 }
