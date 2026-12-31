@@ -1,6 +1,8 @@
 package com.example
 
+import com.example.data.model.ReadingKind
 import com.example.data.model.ReadingSection
+import com.example.data.model.classifyReading
 import com.example.data.network.UsccbScraper
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -66,5 +68,34 @@ class UsccbParserTest {
         assertEquals("2 Reyes 24, 8-17", sections[0].address)
         assertTrue(sections[0].content.startsWith("Joaquín tenía dieciocho años"))
         assertTrue("Debe conservar los saltos <br>", sections[0].content.contains("\n"))
+    }
+
+    @Test
+    fun classifiesSectionNamesRegardlessOfAccentsOrCase() {
+        assertEquals(ReadingKind.PRIMERA, classifyReading("Primera lectura"))
+        assertEquals(ReadingKind.PRIMERA, classifyReading("PRIMERA LECTURA"))
+        assertEquals(ReadingKind.SALMO, classifyReading("Salmo Responsorial"))
+        assertEquals(ReadingKind.SEGUNDA, classifyReading("Segunda Lectura"))
+        assertEquals(ReadingKind.ACLAMACION, classifyReading("Aclamación antes del Evangelio"))
+        assertEquals(ReadingKind.EVANGELIO, classifyReading("Evangelio"))
+        assertEquals(ReadingKind.SECUENCIA, classifyReading("Sequencia"))
+        assertEquals(ReadingKind.SECUENCIA, classifyReading("Secuencia"))
+        assertEquals(ReadingKind.OTRA, classifyReading("O bien:"))
+    }
+
+    @Test
+    fun fallbackByHeadingsWorksIfMarkupChanges() {
+        val doc = Jsoup.parse(resource("usccb_new_layout.html"))
+        val method = UsccbScraper::class.java
+            .getDeclaredMethod("extractSectionsByHeadings", org.jsoup.nodes.Document::class.java)
+        method.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        val sections = method.invoke(UsccbScraper, doc) as List<ReadingSection>
+
+        assertEquals(5, sections.size)
+        assertEquals("Primera Lectura", sections[0].type)
+        assertEquals("Números 6, 22-27", sections[0].address)
+        assertTrue(sections[0].content.startsWith("En aquel tiempo"))
+        assertEquals("Evangelio", sections[4].type)
     }
 }

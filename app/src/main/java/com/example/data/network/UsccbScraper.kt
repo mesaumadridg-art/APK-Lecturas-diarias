@@ -81,6 +81,12 @@ object UsccbScraper {
                 }
 
                 if (sections.isEmpty()) {
+                    // Emergency fallback if USCCB changes its markup/classes: look for heading-
+                    // like elements anywhere in the page whose own text names a reading.
+                    sections.addAll(extractSectionsByHeadings(doc))
+                }
+
+                if (sections.isEmpty()) {
                     throw IOException("No se pudieron encontrar las secciones de lectura para la fecha solicitada.")
                 }
 
@@ -180,6 +186,62 @@ object UsccbScraper {
         }
         flush()
         return result
+    }
+
+    private val knownHeadingRegex = Regex(
+        "^(primera\\s+lectura|segunda\\s+lectura|salmo\\s+responsorial|aclamaci[oó]n(\\s+antes\\s+del\\s+evangelio)?|evangelio|secuencia|sequencia)\\b",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Emergency fallback for a USCCB redesign (containers/classes renamed): finds elements whose
+     * own text is a known reading name (at any level, no CSS class needed) and takes the nodes
+     * that follow as that reading's body until the next heading.
+     */
+    private fun extractSectionsByHeadings(doc: Document): List<ReadingSection> {
+        val body = doc.body() ?: return emptyList()
+        val headings = body.getAllElements().filter { el ->
+            val own = el.ownText().trim()
+            own.isNotEmpty() && own.length <= 80 && knownHeadingRegex.containsMatchIn(own)
+        }
+        if (headings.isEmpty()) return emptyList()
+
+        val out = mutableListOf<ReadingSection>()
+        for ((index, heading) in headings.withIndex()) {
+            val nextHeading = headings.getOrNull(index + 1)
+            val addressElement = heading.parent()?.selectFirst(".address")
+            val collector = Element("div")
+
+            fun isNextStop(el: Element) = nextHeading != null &&
+                    (el === nextHeading || nextHeading.parents().any { it === el })
+
+            var sibling = heading.nextElementSibling()
+            while (sibling != null && !isNextStop(sibling)) {
+                if (sibling !== addressElement) collector.appendChild(sibling.clone())
+                sibling = sibling.nextElementSibling()
+            }
+
+            // Other layouts keep the body next to the heading's block (header, p, header, p...)
+            if (collector.childNodeSize() == 0) {
+                var nextBlock = heading.parent()?.nextElementSibling()
+                while (nextBlock != null && !isNextStop(nextBlock)) {
+                    if (nextBlock !== addressElement) collector.appendChild(nextBlock.clone())
+                    nextBlock = nextBlock.nextElementSibling()
+                }
+            }
+
+            val content = formatContentElement(collector)
+            if (content.isNotBlank()) {
+                out.add(
+                    ReadingSection(
+                        type = heading.ownText().trim(),
+                        address = addressElement?.text()?.trim() ?: "",
+                        content = content
+                    )
+                )
+            }
+        }
+        return out
     }
 
     /**

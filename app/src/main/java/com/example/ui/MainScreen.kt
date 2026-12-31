@@ -52,8 +52,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.R
+import com.example.data.model.ReadingKind
 import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
+import com.example.data.model.classifyReading
 import com.example.ui.theme.GospelGoldBorderDark
 import com.example.ui.theme.GospelGoldBorderLight
 import com.example.ui.theme.SacredGold
@@ -821,9 +823,11 @@ private fun LiturgicalReadingCard(
     isDarkTheme: Boolean
 ) {
     val context = LocalContext.current
-    val isGospel = section.type.contains("Evangelio", ignoreCase = true) && !section.type.contains("Aclamación", ignoreCase = true) && !section.type.contains("Aclamacion", ignoreCase = true)
-    val isPsalm = section.type.contains("Salmo", ignoreCase = true)
-    val isAcclamation = section.type.contains("Aclamación", ignoreCase = true) || section.type.contains("Aclamacion", ignoreCase = true) || section.type.contains("Aleluya", ignoreCase = true)
+    // Identify the section from its heading text (accents/case insensitive), not from CSS classes.
+    val kind = classifyReading(section.type)
+    val isGospel = kind == ReadingKind.EVANGELIO
+    val isPsalm = kind == ReadingKind.SALMO
+    val isAcclamation = kind == ReadingKind.ACLAMACION
 
     // Liturgical border and styling
     val cardBorder = when {
@@ -864,12 +868,13 @@ private fun LiturgicalReadingCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val badgeIcon = when {
-                        isGospel -> "☩"
-                        isPsalm -> "🎶"
-                        isAcclamation -> "✨"
-                        section.type.contains("Primera", ignoreCase = true) -> "I"
-                        section.type.contains("Segunda", ignoreCase = true) -> "II"
+                    val badgeIcon = when (kind) {
+                        ReadingKind.EVANGELIO -> "☩"
+                        ReadingKind.SALMO -> "🎶"
+                        ReadingKind.ACLAMACION -> "✨"
+                        ReadingKind.PRIMERA -> "I"
+                        ReadingKind.SEGUNDA -> "II"
+                        ReadingKind.SECUENCIA -> "♪"
                         else -> "✟"
                     }
 
@@ -937,7 +942,7 @@ private fun LiturgicalReadingCard(
             // - First/Second reading: "PALABRA DE DIOS"
             // - Psalm and Acclamation: NOTHING (ends cleanly)
             val footerText = when {
-                isPsalm || isAcclamation -> ""
+                isPsalm || isAcclamation || kind == ReadingKind.SECUENCIA -> ""
                 isGospel -> "☩ PALABRA DEL SEÑOR"
                 else -> "✟ PALABRA DE DIOS"
             }
