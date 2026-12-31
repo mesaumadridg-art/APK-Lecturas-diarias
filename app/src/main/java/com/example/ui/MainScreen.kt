@@ -823,20 +823,6 @@ private fun LiturgicalReadingCard(
                         color = if (isGospel) (if (isDarkTheme) GospelGoldBorderDark else MaterialTheme.colorScheme.primary) else MaterialTheme.colorScheme.primary
                     )
                 }
-
-                if (isGospel) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = (if (isDarkTheme) GospelGoldBorderDark else GospelGoldBorderLight).copy(alpha = 0.2f)
-                    ) {
-                        Text(
-                            text = "CLÍMAX",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isDarkTheme) GospelGoldBorderDark else MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-                        )
-                    }
-                }
             }
 
             // Biblical Address / Citation
