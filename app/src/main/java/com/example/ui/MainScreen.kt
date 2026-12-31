@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -455,6 +457,11 @@ fun UnifiedLiturgyHeader(
     onToday: () -> Unit,
     onOpenCalendar: () -> Unit
 ) {
+    // On narrow phones (e.g. 360dp) the five action buttons must still fit next to the title.
+    val compactHeader = LocalConfiguration.current.screenWidthDp < 390
+    val actionButtonSize = if (compactHeader) 30.dp else 34.dp
+    val actionSpacing = if (compactHeader) 4.dp else 8.dp
+
     val formattedDateFallback = remember(currentDate) {
         try {
             val sdf = java.text.SimpleDateFormat("EEEE, d 'de' MMMM", java.util.Locale.forLanguageTag("es-ES"))
@@ -526,15 +533,18 @@ fun UnifiedLiturgyHeader(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    // Sacred Cross badge + App Title
+                    // Sacred Cross badge + App Title (weighted: the actions always get their room)
                     Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (compactHeader) 6.dp else 8.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = SacredGold,
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(if (compactHeader) 28.dp else 32.dp),
                             shadowElevation = 2.dp
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -549,12 +559,16 @@ fun UnifiedLiturgyHeader(
                             Text(
                                 "Lecturas Diarias",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                "Misa Católica · USCCB",
+                                if (compactHeader) "Misa Católica" else "Misa Católica · USCCB",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = SacredGold
+                                color = SacredGold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -562,12 +576,13 @@ fun UnifiedLiturgyHeader(
                     // Action controls (Font size, Theme, Favorites, Solemnities)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(actionSpacing)
                     ) {
                         // Font A-
                         HeaderCircleButton(
                             onClick = onDecreaseFontSize,
-                            modifier = Modifier.testTag("font_decrease_button")
+                            modifier = Modifier.testTag("font_decrease_button"),
+                            size = actionButtonSize
                         ) {
                             Text(
                                 "A-",
@@ -579,7 +594,8 @@ fun UnifiedLiturgyHeader(
                         // Font A+
                         HeaderCircleButton(
                             onClick = onIncreaseFontSize,
-                            modifier = Modifier.testTag("font_increase_button")
+                            modifier = Modifier.testTag("font_increase_button"),
+                            size = actionButtonSize
                         ) {
                             Text(
                                 "A+",
@@ -591,7 +607,8 @@ fun UnifiedLiturgyHeader(
                         // Theme switch
                         HeaderCircleButton(
                             onClick = onToggleTheme,
-                            modifier = Modifier.testTag("theme_toggle_button")
+                            modifier = Modifier.testTag("theme_toggle_button"),
+                            size = actionButtonSize
                         ) {
                             Icon(
                                 imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
@@ -604,7 +621,8 @@ fun UnifiedLiturgyHeader(
                         // Saved readings bookmark
                         HeaderCircleButton(
                             onClick = onToggleFavoritesList,
-                            modifier = Modifier.testTag("favorites_list_toggle")
+                            modifier = Modifier.testTag("favorites_list_toggle"),
+                            size = actionButtonSize
                         ) {
                             BadgedBox(
                                 badge = {
@@ -630,7 +648,8 @@ fun UnifiedLiturgyHeader(
                         // Solemnities / holy days of obligation
                         HeaderCircleButton(
                             onClick = onToggleSolemnitiesList,
-                            modifier = Modifier.testTag("solemnities_toggle")
+                            modifier = Modifier.testTag("solemnities_toggle"),
+                            size = actionButtonSize
                         ) {
                             Text(
                                 "⛪",
