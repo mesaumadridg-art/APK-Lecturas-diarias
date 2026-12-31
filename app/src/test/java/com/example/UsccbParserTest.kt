@@ -3,6 +3,8 @@ package com.example
 import com.example.data.model.ReadingKind
 import com.example.data.model.ReadingSection
 import com.example.data.model.classifyReading
+import com.example.data.model.readingOrdinal
+import com.example.data.model.romanOrdinal
 import com.example.data.network.UsccbScraper
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
@@ -81,6 +83,21 @@ class UsccbParserTest {
         assertEquals(ReadingKind.SECUENCIA, classifyReading("Sequencia"))
         assertEquals(ReadingKind.SECUENCIA, classifyReading("Secuencia"))
         assertEquals(ReadingKind.OTRA, classifyReading("O bien:"))
+    }
+
+    @Test
+    fun classifiesEnglishAndNumberedHeadings() {
+        assertEquals(ReadingKind.PRIMERA, classifyReading("First Reading"))
+        assertEquals(ReadingKind.SEGUNDA, classifyReading("Second Reading"))
+        assertEquals(ReadingKind.SALMO, classifyReading("Responsorial Psalm"))
+        assertEquals(ReadingKind.ACLAMACION, classifyReading("Gospel Acclamation"))
+        assertEquals(ReadingKind.EVANGELIO, classifyReading("Gospel"))
+        assertEquals(ReadingKind.SECUENCIA, classifyReading("Sequence"))
+        assertEquals(ReadingKind.PRIMERA, classifyReading("Lectura 1"))
+        assertEquals(ReadingKind.SEGUNDA, classifyReading("Lectura II"))
+        assertEquals(3, readingOrdinal("Tercera Lectura"))
+        assertEquals(3, readingOrdinal("Reading 3"))
+        assertEquals("III", romanOrdinal(3))
     }
 
     @Test

@@ -56,6 +56,8 @@ import com.example.data.model.ReadingKind
 import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
 import com.example.data.model.classifyReading
+import com.example.data.model.readingOrdinal
+import com.example.data.model.romanOrdinal
 import com.example.ui.theme.GospelGoldBorderDark
 import com.example.ui.theme.GospelGoldBorderLight
 import com.example.ui.theme.SacredGold
@@ -872,10 +874,10 @@ private fun LiturgicalReadingCard(
                         ReadingKind.EVANGELIO -> "☩"
                         ReadingKind.SALMO -> "🎶"
                         ReadingKind.ACLAMACION -> "✨"
+                        ReadingKind.SECUENCIA -> "♪"
                         ReadingKind.PRIMERA -> "I"
                         ReadingKind.SEGUNDA -> "II"
-                        ReadingKind.SECUENCIA -> "♪"
-                        else -> "✟"
+                        else -> readingOrdinal(section.type)?.let { romanOrdinal(it) } ?: "✟"
                     }
 
                     Surface(

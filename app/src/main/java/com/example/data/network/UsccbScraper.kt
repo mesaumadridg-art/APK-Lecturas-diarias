@@ -3,6 +3,7 @@ package com.example.data.network
 import com.example.data.model.ReadingBundle
 import com.example.data.model.ReadingOption
 import com.example.data.model.ReadingSection
+import com.example.data.model.normalizedText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -189,8 +190,7 @@ object UsccbScraper {
     }
 
     private val knownHeadingRegex = Regex(
-        "^(primera\\s+lectura|segunda\\s+lectura|salmo\\s+responsorial|aclamaci[oó]n(\\s+antes\\s+del\\s+evangelio)?|evangelio|secuencia|sequencia)\\b",
-        RegexOption.IGNORE_CASE
+        "^(primera\\s+lectura|segunda\\s+lectura|tercera\\s+lectura|cuarta\\s+lectura|quinta\\s+lectura|sexta\\s+lectura|septima\\s+lectura|lectura\\s+[ivx0-9]+|salmo\\s+responsorial|aleluya|aclamacion(\\s+antes\\s+del\\s+evangelio)?|evangelio|secuencia|sequencia|reading\\s+\\d+|first\\s+reading|second\\s+reading|third\\s+reading|responsorial\\s+psalm|gospel\\s+acclamation|gospel|sequence|alleluia)\\b"
     )
 
     /**
@@ -202,7 +202,7 @@ object UsccbScraper {
         val body = doc.body() ?: return emptyList()
         val headings = body.getAllElements().filter { el ->
             val own = el.ownText().trim()
-            own.isNotEmpty() && own.length <= 80 && knownHeadingRegex.containsMatchIn(own)
+            own.isNotEmpty() && own.length <= 80 && knownHeadingRegex.containsMatchIn(own.normalizedText())
         }
         if (headings.isEmpty()) return emptyList()
 
