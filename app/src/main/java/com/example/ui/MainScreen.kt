@@ -766,7 +766,9 @@ private fun LiturgicalReadingCard(
 
     val cardColor = when {
         isGospel -> if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface
-        isAcclamation -> if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.25f)
+        // Opaque colors on purpose: a translucent color here makes the Surface shadow
+        // bleed through the padding and renders as a thick double frame around the text.
+        isAcclamation -> if (isDarkTheme) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.secondaryContainer
         else -> MaterialTheme.colorScheme.surface
     }
 
